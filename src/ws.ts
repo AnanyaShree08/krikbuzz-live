@@ -1,0 +1,42 @@
+import type { Server } from "node:http";
+import { WebSocketServer, WebSocket } from "ws";
+import { ballsSince, listeners, type BallMessage } from "./balls.js";
+
+export function attachWs(server: Server) {
+  const wss = new WebSocketServer({ server, path: "/ws" });
+  const clients = new Map<WebSocket, { matchId: string; waiting: BallMessage[] | null }>();
+  const send = (ws: WebSocket, m: BallMessage) => {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+  };
+
+  listeners.push(m => {
+    for (const [ws, c] of clients) {
+      if (c.matchId !== m.matchId) continue;
+      if (c.waiting) c.waiting.push(m); // still replaying: hold live balls
+      else send(ws, m);
+    }
+  });
+
+  wss.on("connection", async (ws, req) => {
+    const query = new URL(req.url ?? "", "http://localhost").searchParams;
+    const matchId = query.get("matchId") ?? "demo";
+    const since = query.get("since");
+    const client = { matchId, waiting: [] as BallMessage[] | null };
+    clients.set(ws, client);           // register BEFORE reading, so nothing is lost
+    ws.on("close", () => clients.delete(ws));
+    ws.on("error", () => ws.terminate());
+    try {
+      let last = 0;
+      if (since !== null) {
+        for (const m of await ballsSince(matchId, Number(since) || 0)) { send(ws, m); last = m.seq; }
+      }
+      for (const m of client.waiting ?? []) if (m.seq > last) send(ws, m); // skip duplicates
+      client.waiting = null;
+    } catch (err) {
+      console.error(err);
+      ws.close(1011);
+    }
+  });
+
+  setInterval(() => wss.clients.forEach(ws => ws.ping()), 30_000).unref();
+}
