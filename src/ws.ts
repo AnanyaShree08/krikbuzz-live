@@ -2,6 +2,8 @@ import type { Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { ballsSince, listeners, type BallMessage } from "./balls.js";
 
+export let broadcast: (matchId: string, message: object) => void = () => {};
+
 export function attachWs(server: Server) {
   const wss = new WebSocketServer({ server, path: "/ws" });
   const clients = new Map<WebSocket, { matchId: string; waiting: BallMessage[] | null }>();
@@ -16,6 +18,12 @@ export function attachWs(server: Server) {
       else send(ws, m);
     }
   });
+
+  broadcast = (matchId, message) => {
+    for (const [ws, c] of clients) {
+      if (c.matchId === matchId && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+    }
+  };
 
   wss.on("connection", async (ws, req) => {
     const query = new URL(req.url ?? "", "http://localhost").searchParams;

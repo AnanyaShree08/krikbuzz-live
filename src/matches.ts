@@ -1,14 +1,16 @@
 import { Router } from "express";
 import { pool } from "./db.js";
 import { requireRole } from "./auth.js";
-import { addBall, ballsSince, cycleBalls } from "./balls.js";
+import { addBall, ballsSince, cycleBalls, nextOver, serial } from "./balls.js";
+import { BUCKETS } from "./predict.js";
+import { broadcast } from "./ws.js";
 import { scoreboard } from "./cricket.js";
 
 export const matchRouter = Router();
 
 matchRouter.get("/", async (_req, res) => {
   const { rows } = await pool.query("SELECT id, title, cycle FROM matches ORDER BY id");
-  const matches = await Promise.all(rows.map(async m => ({ ...m, score: scoreboard(await cycleBalls(m.id, m.cycle)) })));
+  const matches = await Promise.all(rows.map(async m => ({ ...m, score: scoreboard(await cycleBalls(m.id, m.cycle)), nextOver: await nextOver(m.id) })));
   res.json({ matches });
 });
 
@@ -22,4 +24,67 @@ matchRouter.post("/:id/simulate", requireRole("admin"), async (req, res) => {
   const ball = await addBall(String(req.params.id));
   if (!ball) return void res.status(404).json({ error: "No such match" });
   res.json({ ball });
+});
+
+const loggedIn = requireRole("fan", "admin");
+
+matchRouter.post("/:id/predictions", loggedIn, async (req, res) => {
+  const { innings, over, bucket } = req.body ?? {};
+  if (!Number.isInteger(innings) || !Number.isInteger(over) || !BUCKETS.includes(bucket)) {
+    return void res.status(400).json({ error: "innings, over and bucket (0-5, 6-10, 11+) required" });
+  }
+  const matchId = String(req.params.id);
+  const [status, body] = await serial(async (): Promise<[number, object]> => {
+    const next = await nextOver(matchId);
+    if (!next) return [404, { error: "No such match" }];
+    if (next.innings !== innings || next.over !== over) {
+      return [409, { error: "Predictions are open only for the next over", nextOver: next }];
+    }
+    const saved = await pool.query(
+      `INSERT INTO predictions (user_id, match_id, cycle, innings, over_no, bucket)
+       VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
+      [res.locals.user.id, matchId, next.cycle, innings, over, bucket]);
+    if (!saved.rowCount) return [409, { error: "You already predicted this over" }];
+    return [201, { prediction: { innings, over, bucket } }];
+  });
+  res.status(status).json(body);
+});
+
+matchRouter.get("/:id/leaderboard", async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT u.id AS "userId", u.name, COALESCE(SUM(p.points),0)::int AS points
+     FROM predictions p JOIN users u ON u.id=p.user_id
+     WHERE p.match_id=$1 GROUP BY u.id ORDER BY points DESC, u.name LIMIT 50`, [req.params.id]);
+  res.json({ leaderboard: rows });
+});
+
+// Timestamps of each user's recent messages (kept in memory: one server only).
+const recent = new Map<number, number[]>();
+
+matchRouter.get("/:id/chat", async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT c.id, u.name, c.text, c.created_at AS "createdAt" FROM chat c JOIN users u ON u.id=c.user_id
+     WHERE c.match_id=$1 ORDER BY c.id DESC LIMIT 50`, [req.params.id]);
+  res.json({ messages: rows.reverse() });
+});
+
+matchRouter.post("/:id/chat", loggedIn, async (req, res) => {
+  const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  if (!text || text.length > 300) return void res.status(400).json({ error: "Text of 1-300 characters required" });
+  const userId: number = res.locals.user.id;
+  const now = Date.now();
+  const times = (recent.get(userId) ?? []).filter(t => now - t < 10_000);
+  if (times.length >= 5) return void res.status(429).json({ error: "Slow down: 5 messages per 10 seconds" });
+  recent.set(userId, [...times, now]);
+
+  const matchId = String(req.params.id);
+  const { rows } = await pool.query(
+    `WITH saved AS (
+       INSERT INTO chat (match_id, user_id, text)
+       SELECT id, $2, $3 FROM matches WHERE id=$1 RETURNING id, user_id, text, created_at)
+     SELECT s.id, u.name, s.text, s.created_at AS "createdAt" FROM saved s JOIN users u ON u.id=s.user_id`,
+    [matchId, userId, text]);
+  if (!rows[0]) return void res.status(404).json({ error: "No such match" });
+  broadcast(matchId, { type: "chat", matchId, ...rows[0] });
+  res.status(201).json({ message: rows[0] });
 });

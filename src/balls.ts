@@ -1,5 +1,6 @@
 import { pool } from "./db.js";
 import { scoreboard, type Ball } from "./cricket.js";
+import { BUCKETS, points } from "./predict.js";
 
 export const OVERS = 5; // short innings so a full match repeats quickly
 const teams = [
@@ -51,6 +52,32 @@ function inningsOver(history: Ball[]) {
   return s.legal >= OVERS * 6 || s.wickets >= 10 || (s.target !== null && s.runs >= s.target);
 }
 
+// Runs after every ball; does something only when the over has finished.
+async function scoreOver(matchId: string, cycle: number, history: Ball[]) {
+  const { innings, over } = history.at(-1)!;
+  const balls = history.filter(b => b.innings === innings && b.over === over);
+  if (balls.filter(b => !b.extra).length < 6 && !inningsOver(history)) return;
+  const runs = balls.reduce((sum, b) => sum + b.runs + b.extraRuns, 0);
+  for (const bucket of BUCKETS) {
+    await pool.query(
+      `UPDATE predictions SET points=$6
+       WHERE match_id=$1 AND cycle=$2 AND innings=$3 AND over_no=$4 AND bucket=$5 AND points IS NULL`,
+      [matchId, cycle, innings, over, bucket, points(bucket, runs)]);
+  }
+}
+
+// The only over fans can predict: the next one that has not started.
+export async function nextOver(matchId: string) {
+  const m = (await pool.query("SELECT cycle FROM matches WHERE id=$1", [matchId])).rows[0];
+  if (!m) return null;
+  const cycle: number = m.cycle;
+  const history = await cycleBalls(matchId, cycle);
+  const last = history.at(-1);
+  if (!last) return { cycle, innings: 1, over: 1 };
+  if (!inningsOver(history) && last.over < OVERS) return { cycle, innings: last.innings, over: last.over + 1 };
+  return last.innings === 1 ? { cycle, innings: 2, over: 1 } : { cycle: cycle + 1, innings: 1, over: 1 };
+}
+
 async function create(matchId: string) {
   const m = (await pool.query("SELECT cycle FROM matches WHERE id=$1", [matchId])).rows[0];
   if (!m) return null;
@@ -74,17 +101,19 @@ async function create(matchId: string) {
      RETURNING seq`, [matchId, cycle, ball.innings, ball.over, ball]);
   const message: BallMessage = { type: "ball", matchId, seq: rows[0].seq, cycle, ...ball };
   listeners.forEach(send => send(message));
+  await scoreOver(matchId, cycle, [...history, ball]).catch(console.error);
   return message;
 }
 
 // One ball at a time, so the timer and the admin route can't collide.
 let queue: Promise<unknown> = Promise.resolve();
-export function addBall(matchId: string) {
-  const result = queue.then(() => create(matchId));
+// Balls and predictions share one queue, so a prediction can't slip in as its over starts.
+export function serial<T>(job: () => Promise<T>): Promise<T> {
+  const result = queue.then(job);
   queue = result.catch(() => {});
   return result;
 }
-
+export const addBall = (matchId: string) => serial(() => create(matchId));
 export function startSimulator() {
   const tick = async () => {
     await addBall("demo").catch(console.error);
