@@ -1,6 +1,7 @@
 import { pool } from "./db.js";
 import { scoreboard, type Ball } from "./cricket.js";
 import { BUCKETS, points } from "./predict.js";
+import { commentary } from "./commentary.js";
 
 export const OVERS = 5; // short innings so a full match repeats quickly
 const teams = [
@@ -9,12 +10,14 @@ const teams = [
 ];
 
 export type BallMessage = Ball & { type: "ball"; matchId: string; seq: number; cycle: number };
+export const audience = { count: () => 0 };
+export const commentaryListeners: ((matchId: string, seq: number, text: string) => void)[] = [];
 export const listeners: ((m: BallMessage) => void)[] = [];
 
 export async function ballsSince(matchId: string, since: number): Promise<BallMessage[]> {
   const { rows } = await pool.query(
-    "SELECT seq, cycle, data FROM balls WHERE match_id=$1 AND seq>$2 ORDER BY seq", [matchId, since]);
-  return rows.map(r => ({ type: "ball", matchId, seq: r.seq, cycle: r.cycle, ...r.data }));
+    "SELECT seq, cycle, data, commentary FROM balls WHERE match_id=$1 AND seq>$2 ORDER BY seq", [matchId, since]);
+  return rows.map(r => ({ type: "ball", matchId, seq: r.seq, cycle: r.cycle, commentary: r.commentary, ...r.data }));
 }
 
 export async function cycleBalls(matchId: string, cycle: number): Promise<Ball[]> {
@@ -101,6 +104,11 @@ async function create(matchId: string) {
      RETURNING seq`, [matchId, cycle, ball.innings, ball.over, ball]);
   const message: BallMessage = { type: "ball", matchId, seq: rows[0].seq, cycle, ...ball };
   listeners.forEach(send => send(message));
+  // Not awaited: commentary must never delay the live feed.
+  commentary(ball, audience.count() > 0).then(async text => {
+    await pool.query("UPDATE balls SET commentary=$3 WHERE match_id=$1 AND seq=$2", [matchId, message.seq, text]);
+    commentaryListeners.forEach(send => send(matchId, message.seq, text));
+  }).catch(console.error);
   await scoreOver(matchId, cycle, [...history, ball]).catch(console.error);
   return message;
 }

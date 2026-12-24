@@ -4,6 +4,8 @@ import { requireRole } from "./auth.js";
 import { addBall, ballsSince, cycleBalls, nextOver, serial } from "./balls.js";
 import { BUCKETS } from "./predict.js";
 import { broadcast } from "./ws.js";
+import { ask } from "./ask.js";
+import { isAbusive } from "./moderate.js";
 import { scoreboard } from "./cricket.js";
 
 export const matchRouter = Router();
@@ -76,6 +78,7 @@ matchRouter.post("/:id/chat", loggedIn, async (req, res) => {
   const times = (recent.get(userId) ?? []).filter(t => now - t < 10_000);
   if (times.length >= 5) return void res.status(429).json({ error: "Slow down: 5 messages per 10 seconds" });
   recent.set(userId, [...times, now]);
+  if (await isAbusive(text)) return void res.status(422).json({ error: "Message blocked by moderation" });
 
   const matchId = String(req.params.id);
   const { rows } = await pool.query(
@@ -87,4 +90,12 @@ matchRouter.post("/:id/chat", loggedIn, async (req, res) => {
   if (!rows[0]) return void res.status(404).json({ error: "No such match" });
   broadcast(matchId, { type: "chat", matchId, ...rows[0] });
   res.status(201).json({ message: rows[0] });
+});
+
+matchRouter.post("/:id/ask", loggedIn, async (req, res) => {
+  const question = typeof req.body?.question === "string" ? req.body.question.trim() : "";
+  if (!question || question.length > 200) return void res.status(400).json({ error: "Question of 1-200 characters required" });
+  const match = (await pool.query("SELECT id, cycle FROM matches WHERE id=$1", [req.params.id])).rows[0];
+  if (!match) return void res.status(404).json({ error: "No such match" });
+  res.json({ answer: await ask(question, await cycleBalls(match.id, match.cycle)) });
 });
