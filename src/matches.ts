@@ -12,7 +12,9 @@ export const matchRouter = Router();
 
 matchRouter.get("/", async (_req, res) => {
   const { rows } = await pool.query("SELECT id, title, cycle FROM matches ORDER BY id");
-  const matches = await Promise.all(rows.map(async m => ({ ...m, score: scoreboard(await cycleBalls(m.id, m.cycle)), nextOver: await nextOver(m.id) })));
+  const matches = await Promise.all(rows.map(async m => ({ ...m, score: scoreboard(await cycleBalls(m.id, m.cycle)), nextOver: await nextOver(m.id),
+    // The seq just before this match began: clients replay from here.
+    since: (await pool.query("SELECT COALESCE(MAX(seq),0)::int AS s FROM balls WHERE match_id=$1 AND cycle<$2", [m.id, m.cycle])).rows[0].s })));
   res.json({ matches });
 });
 
