@@ -44,6 +44,7 @@ export async function initDb() {
       text TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    CREATE INDEX IF NOT EXISTS balls_cycle ON balls (match_id, cycle, seq);
     INSERT INTO matches (id, title) VALUES ('demo', 'Demo Match') ON CONFLICT DO NOTHING;
   `);
 }

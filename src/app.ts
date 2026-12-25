@@ -3,6 +3,7 @@ import { authRouter } from "./auth.js";
 import { matchRouter } from "./matches.js";
 
 export const app = express();
+app.set("trust proxy", 1); // Render sits in front of the app
 app.use(express.json({ limit: "10kb" }));
 app.use(express.static("public"));
 app.get("/api/health", (_req, res) => void res.json({ status: "ok" }));

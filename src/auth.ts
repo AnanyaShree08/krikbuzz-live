@@ -34,13 +34,20 @@ authRouter.post("/signup", async (req, res) => {
   res.status(201).json(session(rows[0]));
 });
 
+// Failed logins per address and email: 10 in 15 minutes.
+const failures = new Map<string, number[]>();
+
 authRouter.post("/login", async (req, res) => {
   const { email, password } = req.body ?? {};
   if (typeof email !== "string" || typeof password !== "string") {
     return void res.status(400).json({ error: "Email and password required" });
   }
+  const key = `${req.ip} ${email.toLowerCase()}`;
+  const recent = (failures.get(key) ?? []).filter(t => Date.now() - t < 15 * 60_000);
+  if (recent.length >= 10) return void res.status(429).json({ error: "Too many attempts. Try again later." });
   const { rows } = await pool.query("SELECT * FROM users WHERE email=$1", [email.toLowerCase()]);
   if (!rows[0] || !(await bcrypt.compare(password, rows[0].password_hash))) {
+    failures.set(key, [...recent, Date.now()]);
     return void res.status(401).json({ error: "Wrong email or password" });
   }
   res.json(session(rows[0]));

@@ -28,7 +28,11 @@ export function attachWs(server: Server) {
   audience.count = () => clients.size;
   commentaryListeners.push((matchId, seq, text) => broadcast(matchId, { type: "commentary", matchId, seq, text }));
 
+  const alive = new WeakSet<WebSocket>();
+
   wss.on("connection", async (ws, req) => {
+    alive.add(ws);
+    ws.on("pong", () => alive.add(ws));
     const query = new URL(req.url ?? "", "http://localhost").searchParams;
     const matchId = query.get("matchId") ?? "demo";
     const since = query.get("since");
@@ -49,5 +53,10 @@ export function attachWs(server: Server) {
     }
   });
 
-  setInterval(() => wss.clients.forEach(ws => ws.ping()), 30_000).unref();
+  // A client that did not answer the last ping is gone: drop it.
+  setInterval(() => wss.clients.forEach(ws => {
+    if (!alive.has(ws)) return ws.terminate();
+    alive.delete(ws);
+    ws.ping();
+  }), 30_000).unref();
 }
