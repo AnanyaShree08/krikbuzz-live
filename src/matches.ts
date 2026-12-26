@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { pool } from "./db.js";
 import { requireRole } from "./auth.js";
-import { addBall, ballsSince, cycleBalls, nextOver, serial } from "./balls.js";
+import { addBall, ballsSince, cycleBalls, latestInningsSummary, nextOver, serial, upcomingOver } from "./balls.js";
 import { BUCKETS } from "./predict.js";
 import { broadcast } from "./ws.js";
 import { ask } from "./ask.js";
@@ -12,9 +12,15 @@ export const matchRouter = Router();
 
 matchRouter.get("/", async (_req, res) => {
   const { rows } = await pool.query("SELECT id, title, cycle FROM matches ORDER BY id");
-  const matches = await Promise.all(rows.map(async m => ({ ...m, score: scoreboard(await cycleBalls(m.id, m.cycle)), nextOver: await nextOver(m.id),
-    // The seq just before this match began: clients replay from here.
-    since: (await pool.query("SELECT COALESCE(MAX(seq),0)::int AS s FROM balls WHERE match_id=$1 AND cycle<$2", [m.id, m.cycle])).rows[0].s })));
+  const matches = await Promise.all(rows.map(async m => {
+    const [history, previous, recap] = await Promise.all([
+      cycleBalls(m.id, m.cycle),
+      // The seq just before this match began: clients replay from here.
+      pool.query("SELECT COALESCE(MAX(seq),0)::int AS s FROM balls WHERE match_id=$1 AND cycle<$2", [m.id, m.cycle]),
+      latestInningsSummary(m.id, m.cycle),
+    ]);
+    return { ...m, score: scoreboard(history), nextOver: upcomingOver(m.cycle, history), since: previous.rows[0].s, recap };
+  }));
   res.json({ matches });
 });
 
@@ -33,15 +39,16 @@ matchRouter.post("/:id/simulate", requireRole("admin"), async (req, res) => {
 const loggedIn = requireRole("fan", "admin");
 
 matchRouter.post("/:id/predictions", loggedIn, async (req, res) => {
-  const { innings, over, bucket } = req.body ?? {};
-  if (!Number.isInteger(innings) || !Number.isInteger(over) || !BUCKETS.includes(bucket)) {
+  const { cycle, innings, over, bucket } = req.body ?? {};
+  if (!Number.isInteger(innings) || !Number.isInteger(over) || !BUCKETS.includes(bucket) ||
+      (cycle !== undefined && !Number.isInteger(cycle))) {
     return void res.status(400).json({ error: "innings, over and bucket (0-5, 6-10, 11+) required" });
   }
   const matchId = String(req.params.id);
   const [status, body] = await serial(async (): Promise<[number, object]> => {
     const next = await nextOver(matchId);
     if (!next) return [404, { error: "No such match" }];
-    if (next.innings !== innings || next.over !== over) {
+    if (next.innings !== innings || next.over !== over || (cycle !== undefined && next.cycle !== cycle)) {
       return [409, { error: "Predictions are open only for the next over", nextOver: next }];
     }
     const saved = await pool.query(
@@ -58,7 +65,7 @@ matchRouter.get("/:id/leaderboard", async (req, res) => {
   const { rows } = await pool.query(
     `SELECT u.id AS "userId", u.name, COALESCE(SUM(p.points),0)::int AS points
      FROM predictions p JOIN users u ON u.id=p.user_id
-     WHERE p.match_id=$1 GROUP BY u.id ORDER BY points DESC, u.name LIMIT 50`, [req.params.id]);
+     WHERE p.match_id=$1 GROUP BY u.id ORDER BY points DESC, u.name, u.id LIMIT 50`, [req.params.id]);
   res.json({ leaderboard: rows });
 });
 

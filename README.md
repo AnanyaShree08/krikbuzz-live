@@ -16,6 +16,7 @@ React (Vite) -> Express REST API and `ws` hub -> Postgres. A built-in simulator 
 - **Predictions:** next over only, one per fan (database unique rule), sharing a queue with ball creation.
 - **AI safeguards:** code calculates every statistic. Groq classifies questions and helps moderate chat. Demo commentary uses model-authored lines validated against the facts of each delivery, with player names and run counts filled from ball data.
 - **Moderation:** word list, then model. **Chat limit:** 5 messages per 10 s.
+- **Innings recap:** the final ball carries three AI-authored highlights filled from match data. The recap is saved with the ball and stays visible after a new match starts. Prediction points are committed with the over's final delivery, so the leaderboard can refresh immediately.
 
 ## Demo commentary (M6)
 
@@ -28,4 +29,4 @@ To refresh the bundled wording, set `GEMINI_API_KEY` in your local `.env` and ru
 ## Known limits
 - One server only: queue, rate limits and sockets are in memory (no Redis).
 - "Ask the match" covers a fixed set of questions about the current match.
-- Replaying from a very old `seq` is not paged. No innings summary.
+- Replaying from a very old `seq` is not paged.

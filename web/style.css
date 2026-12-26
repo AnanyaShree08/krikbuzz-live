@@ -9,6 +9,9 @@ h1{font-size:16px;margin:0;display:flex;justify-content:space-between;gap:8px} h
 nav{display:grid;grid-template-columns:repeat(4,1fr);background:#fff} nav button{background:none;color:inherit;border-radius:0;border-bottom:3px solid transparent}
 nav button[aria-current=page]{border-color:#b3261e}
 section{padding:8px 16px} ul{list-style:none;padding:0;margin:0} li{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid #d3ddd5;overflow-wrap:anywhere}
+.recap{margin:8px 0;padding:12px 14px;border:1px solid #c5d8cc;border-radius:8px;background:#f9fcfa}
+.recap h2{margin:0 0 6px;color:#0f4a32}
+.recap ul{padding-left:18px;list-style:disc}.recap li{display:list-item;padding:2px 0;border:0}
 button,input{font:inherit;min-height:44px;border-radius:6px} button{border:0;background:#0f4a32;color:#fff;font-weight:600;padding:0 14px;cursor:pointer} button:disabled{opacity:.5}
 button.link{background:none;color:inherit;text-decoration:underline;min-height:0;padding:0}
 input{border:1px solid #8a9b90;padding:0 10px;width:100%;background:#fff}

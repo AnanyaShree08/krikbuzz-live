@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answer, keywordIntent, REFUSAL } from "../src/ask.js";
 import { isAbusive } from "../src/moderate.js";
+import { llm } from "../src/llm.js";
 import { renderCommentary } from "../src/commentary.js";
 import { buildDemoBalls, demoDelivery } from "../src/demo.js";
 import commentary from "../src/demo-commentary.json" with { type: "json" };
@@ -38,4 +39,15 @@ test("every seeded delivery has one grounded AI line, including extras", () => {
   assert.match(noBallLine, /\b1 run\b/);
   assert.equal(renderCommentary(b, "{bowler} to {batter}: three runs."), null);
   assert.equal(renderCommentary(b, "{bowler} to {batter}: a wicket."), null);
+});
+
+test("Groq 429 pauses later model calls without delaying the fallback", async t => {
+  const key = process.env.GROQ_API_KEY;
+  process.env.GROQ_API_KEY = "test-key";
+  t.after(() => { if (key === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = key; });
+  const request = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 429, headers: { "retry-after": "30" } }));
+  t.mock.method(console, "warn", () => {});
+  assert.equal(await llm("Moderate chat", "Good game"), null);
+  assert.equal(await llm("Classify the question", "How is the match going?"), null);
+  assert.equal(request.mock.callCount(), 1);
 });
