@@ -34,7 +34,6 @@ export function useLive() {
         watch();
         const m = JSON.parse(e.data);
         if (m.type === "chat") addChat([m]);
-        if (m.type === "commentary") setBalls(old => old.map(b => (b.seq === m.seq ? { ...b, commentary: m.text } : b)));
         if (m.type === "ball" && m.seq > last) {
           last = m.seq;
           setBalls(old => [...old.filter(b => b.cycle === m.cycle), m]); // a new match clears the old one

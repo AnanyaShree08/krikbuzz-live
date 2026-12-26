@@ -1,6 +1,6 @@
 import type { Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
-import { audience, ballsSince, commentaryListeners, listeners, type BallMessage } from "./balls.js";
+import { ballsSince, listeners, type BallMessage } from "./balls.js";
 
 export let broadcast: (matchId: string, message: object) => void = () => {};
 
@@ -24,9 +24,6 @@ export function attachWs(server: Server) {
       if (c.matchId === matchId && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
     }
   };
-
-  audience.count = () => clients.size;
-  commentaryListeners.push((matchId, seq, text) => broadcast(matchId, { type: "commentary", matchId, seq, text }));
 
   const alive = new WeakSet<WebSocket>();
 
