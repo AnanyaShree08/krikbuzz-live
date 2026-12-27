@@ -1,31 +1,46 @@
 import type { Ball } from "./cricket.js";
 import { scoreboard } from "./cricket.js";
 import { llm } from "./llm.js";
-import { situation, total, insights } from "./stats.js";
+import { card, situation, total, insights } from "./stats.js";
 
 export const REFUSAL = "I can't answer that from this match's data.";
 
 export function keywordIntent(q: string) {
-  const stat = /\bsixes?\b|\bsix\b/i.test(q)
-    ? "sixes"
-    : /\bfours?\b/i.test(q)
-      ? "fours"
-      : /boundar/i.test(q)
-        ? "boundaries"
-        : /wicket|bowler/i.test(q)
-          ? "wickets"
-          : /extras?/i.test(q)
-            ? "extras"
-            : /balls? faced/i.test(q)
-              ? "balls"
-              : "runs";
+  const stat =
+    /\bfours?\b/i.test(q) && /\bsix(?:es)?\b/i.test(q)
+      ? "breakdown"
+      : /\bstrike rate\b/i.test(q)
+        ? "strike"
+        : /\beconomy\b/i.test(q)
+          ? "economy"
+          : /\bsixes?\b|\bsix\b/i.test(q)
+            ? "sixes"
+            : /\bfours?\b/i.test(q)
+              ? "fours"
+              : /boundar/i.test(q)
+                ? "boundaries"
+                : /wicket|bowler/i.test(q)
+                  ? "wickets"
+                  : /extras?/i.test(q)
+                    ? "extras"
+                    : /\bballs?\b.*\bface[ds]?\b|\bface[ds]?\b.*\bballs?\b/i.test(q)
+                      ? "balls"
+                      : "runs";
   const leader = /most|highest|top|best/i.test(q);
   return { stat, leader, question: q };
 }
 export function answer(intent: ReturnType<typeof keywordIntent>, balls: Ball[], question = intent.question) {
+  const ordinals = ["first", "second", "third", "fourth", "fifth"];
   const q = question
     .toLowerCase()
     .replace(/[?.,!]/g, "")
+    .replace(/\s+/g, " ")
+    .replace(
+      /\b(first|second|third|fourth|fifth) over\b/g,
+      (_, word) => "over " + (ordinals.indexOf(word) + 1),
+    )
+    .replace(/\b4s\b/g, "fours")
+    .replace(/\b6s\b/g, "sixes")
     .trim();
   if (
     !balls.length ||
@@ -35,6 +50,7 @@ export function answer(intent: ReturnType<typeof keywordIntent>, balls: Ball[], 
   )
     return REFUSAL;
   const state = situation(balls);
+  const effective = keywordIntent(q);
   if (/^(who won( the match)?|match result|what was the result)$/.test(q))
     return state.result || "The match is still in progress.";
   const current = balls.filter((b) => b.innings === state.innings);
@@ -91,23 +107,62 @@ export function answer(intent: ReturnType<typeof keywordIntent>, balls: Ball[], 
   const names = [...new Set(balls.flatMap((b) => [b.batter, b.bowler]))];
   const name = names.find((n) => new RegExp("\\b" + n.toLowerCase() + "\\b").test(rest));
   if (name) rest = rest.replace(name.toLowerCase(), " ");
-  if (/\b(fours?|six|sixes) and (fours?|six|sixes)\b/.test(q)) return REFUSAL;
+
   const unknown = rest
     .replace(
-      /\b(how|many|much|was|is|are|were|what|who|the|a|in|of|from|on|by|for|this|match|total|so|far|did|has|have|hit|scored?|made|taken?|took|get|got|runs?|sixes|six|fours?|boundaries|boundary|wickets?|extras?|balls?|faced|top|highest|most|best|scorer|bowler|rate|current|and|during|please|show|me|tell|team|batting|s)\b|'/g,
+      /\b(how|many|much|was|is|are|were|what|who|the|a|in|of|from|on|by|for|this|match|total|so|far|did|has|have|hit|scored?|made|taken?|took|get|got|runs?|sixes|six|fours?|boundaries|boundary|wickets?|fell|lost|extras?|balls?|face|faced|strike|economy|top|highest|most|best|scorer|bowler|rate|current|and|during|please|show|me|tell|team|batting|s)\b|'/g,
       "",
     )
     .trim();
   if (
-    (/\bwho\b/.test(q) && !intent.leader) ||
+    (/\bwho\b/.test(q) && !effective.leader) ||
     unknown ||
     (!name && /\bdid\b/.test(rest)) ||
-    !/\b(runs?|score|scorer|four|fours|six|sixes|boundary|boundaries|wickets?|extras?|bowler|faced)\b/.test(
+    !/\b(runs?|score|scorer|four|fours|six|sixes|boundary|boundaries|wickets?|extras?|bowler|face|faced|strike rate|economy)\b/.test(
       rest,
     )
   )
     return REFUSAL;
-  const { stat, leader } = intent;
+  const { stat, leader } = effective;
+  if (stat === "breakdown") {
+    if (leader) return REFUSAL;
+    const subset = name ? sample.filter((b) => b.batter === name) : sample;
+    if (!subset.length) return REFUSAL;
+    const fours = subset.filter((b) => b.runs === 4).length;
+    const sixes = subset.filter((b) => b.runs === 6).length;
+    return (
+      (name ? name + " hit " : "") +
+      fours +
+      " fours and " +
+      sixes +
+      " sixes (" +
+      (fours + sixes) +
+      " boundaries)."
+    );
+  }
+  if (stat === "strike" || stat === "economy") {
+    if (!name || leader) return REFUSAL;
+    const stats = card(sample);
+    if (stat === "strike") {
+      const batter = stats.batters.find((b) => b.name === name);
+      return batter?.count
+        ? name +
+            " scored " +
+            batter.runs +
+            " off " +
+            batter.count +
+            " balls (strike rate " +
+            batter.rate +
+            ")."
+        : REFUSAL;
+    }
+    const bowler = stats.bowlers.find((b) => b.name === name);
+    return bowler?.legal
+      ? name + " conceded " + bowler.runs + " in " + bowler.overs + " overs (economy " + bowler.runRate + ")."
+      : REFUSAL;
+  }
+  if (stat === "balls" && !name && !leader) return REFUSAL;
+  if (/\brun rate\b/.test(q) && (name || over || tail)) return REFUSAL;
   if (!name && !leader && !over && !tail && /\b(score|run rate)\b/.test(q) && stat === "runs") {
     const s = scoreboard(innings ? sample : balls);
     return (
@@ -161,6 +216,7 @@ export function answer(intent: ReturnType<typeof keywordIntent>, balls: Ball[], 
   if (name) {
     const mine = sample.filter((b) => player(b) === name);
     if (!mine.length) return REFUSAL;
+    if (stat === "balls") return name + " faced " + count(mine) + " balls.";
     return (
       name +
       (["fours", "sixes", "boundaries"].includes(stat) ? " hit " : ": ") +

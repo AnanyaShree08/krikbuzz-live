@@ -97,3 +97,8 @@ One sequential run on the development machine with PostgreSQL and model calls di
 ## Render and limits
 
 Use a single web service, build with `npm ci && npm run build`, start with `npm start`, and configure the server variables above. Check /api/health and test reconnect on the deployed URL. Free instances can sleep. Production latency depends on the network and database. The match feed is simulated. REST history is unbounded and the question grammar is finite. A future multi-instance build needs one simulator owner, shared rate limits, transactional prediction locking and pub/sub across WebSocket hubs.
+## Ask and verify
+
+Try “How many balls did Aarav face?”, “How many fours and sixes were hit?”, “How many wickets fell?” or “How many runs were scored in the first over?”. An over without an innings qualifier refers to the current innings. Player questions need a player who appears in the requested data. Each answer includes the match and last delivery used. Expand the score snapshot to check totals while that match is still on screen.
+
+Supported browsers offer **Use voice**. Speech recognition uses the browser's service, which may process audio remotely. Review or edit the transcript and press **Ask**. Only the submitted text goes to the match API. Typed questions work independently of microphone access.

@@ -12,7 +12,7 @@ Choose the next over’s run range. “The first delivery closes this window. A 
 Show the batting and bowling tables, red wicket markers and run chart. “These come from saved deliveries. A wide increases the total without using up a legal ball.” Return to My picks and compare the actual runs and points with the current-match leaderboard.
 
 **1:05–1:30 · Ask**  
-Ask “How many sixes were hit?” and “Who will win?” Show the calculated answer and refusal. “Code counts the events. Groq can select a calculated insight when I ask for momentum.”
+Use **Use voice** on a supported browser or type “How many fours and sixes were hit?”. Press **Ask**, then expand the score snapshot to verify the counts. Ask “How many wickets fell?” and “Who will win?” Show the calculated answer and refusal. “Code counts the events. Groq can select a calculated insight when I ask for momentum.”
 
 **1:30–1:55 · Commentary**  
 Open the latest-ball details. Read its actual source. “We prepare commentary asynchronously. The server validates the names and result. A slow response can help a later delivery. Cached or bundled wording keeps the feed moving if the provider is down.”

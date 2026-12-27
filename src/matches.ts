@@ -163,6 +163,15 @@ matchRouter.post("/:id/ask", loggedIn, limit(15, 60000), async (req, res) => {
   if (previous && match.cycle === 1)
     return void res.json({ cycle: 1, answer: "No previous match is available." });
   const cycle = previous ? match.cycle - 1 : match.cycle;
-  const history = await cycleBalls(match.id, cycle);
-  res.json({ cycle, answer: await ask(previous ? "who won the match?" : question, history) });
+  const { rows } = await pool.query(
+    "SELECT seq,data FROM balls WHERE match_id=$1 AND cycle=$2 ORDER BY seq",
+    [match.id, cycle],
+  );
+  const history = rows.map((row) => row.data);
+  res.json({
+    cycle,
+    throughSeq: rows.at(-1)?.seq,
+    innings: history.at(-1)?.innings,
+    answer: await ask(previous ? "who won the match?" : question, history),
+  });
 });

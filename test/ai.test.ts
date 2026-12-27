@@ -133,6 +133,12 @@ test("Ask totals, individual, results and time windows", () => {
   const query = (q: string) => answer(keywordIntent(q), balls, q);
   assert.equal(query("How many sixes were hit?"), "4 sixes in total.");
   assert.equal(query("How many sixes did Aarav hit?"), "Aarav hit 0 sixes.");
+  assert.equal(query("How many balls did Aarav face?"), "Aarav faced 7 balls.");
+  assert.equal(query("How many fours and sixes were hit?"), "9 fours and 4 sixes (13 boundaries).");
+  assert.equal(query("How many runs were scored in the first over?"), "15 runs in total.");
+  assert.equal(query("How many wickets fell?"), "3 wickets in total.");
+  assert.match(query("What was Aarav's strike rate?"), /100.0/);
+  assert.equal(query("How many balls did Alice face?"), REFUSAL);
   assert.equal(query("Who won the match?"), "Forest XI won by 3 runs");
   assert.equal(query("How many sixes did Alice hit?"), REFUSAL);
   assert.equal(query("Runs in over 1 of the first innings?"), "8 runs in total.");

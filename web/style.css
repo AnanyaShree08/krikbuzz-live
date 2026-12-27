@@ -399,3 +399,24 @@ footer {
     font-size: 15px;
   }
 }
+.voice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+.voice button {
+  flex: none;
+  border: 1px solid #b6d4c5;
+}
+aside details p {
+  font-variant-numeric: tabular-nums;
+}
+aside article details {
+  border-top: 1px solid #d9e7dd;
+  margin-top: 12px;
+}
+aside article summary {
+  color: #04684f;
+  font-weight: 600;
+}

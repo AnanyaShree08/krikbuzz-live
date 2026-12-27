@@ -100,7 +100,7 @@ function App() {
             {user
               ? ["Chat", "Ask"].map((t) => (
                   <div key={t} hidden={side !== t}>
-                    <Conversation ask={t === "Ask"} live={live} />
+                    <Conversation active={side === t} ask={t === "Ask"} live={live} />
                   </div>
                 ))
               : side !== "Predict" && <p>Log in above to join in.</p>}

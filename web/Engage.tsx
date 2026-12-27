@@ -1,4 +1,6 @@
+import { Voice } from "./Voice";
 import { useState, useEffect } from "react";
+import { scoreboard } from "../src/cricket";
 import { api } from "./api";
 import type { useLive } from "./live";
 type PickRow = {
@@ -130,11 +132,21 @@ export function Predict({ refresh, user }: { refresh: string; user: string | nul
     </>
   );
 }
-export function Conversation({ ask, live }: { ask: boolean; live: ReturnType<typeof useLive> }) {
+export function Conversation({
+  ask,
+  live,
+  active,
+}: {
+  active: boolean;
+  ask: boolean;
+  live: ReturnType<typeof useLive>;
+}) {
   const [text, setText] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [answers, setAnswers] = useState<{ question: string; answer: string; cycle: number }[]>([]);
+    [answers, setAnswers] = useState<
+      { question: string; answer: string; cycle: number; throughSeq?: number; innings?: number }[]
+    >([]);
   async function send(value: string) {
     if (!value.trim() || busy) return;
     setBusy(true);
@@ -144,7 +156,7 @@ export function Conversation({ ask, live }: { ask: boolean; live: ReturnType<typ
         "/matches/demo/" + (ask ? "ask" : "chat"),
         ask ? { question: value } : { text: value },
       );
-      if (ask) setAnswers((old) => [{ ...result, question: value }, ...old]);
+      if (ask) setAnswers((old) => [{ ...result, question: value }, ...old].slice(0, 30));
       setText("");
     } catch (e) {
       setError((e as Error).message);
@@ -163,6 +175,7 @@ export function Conversation({ ask, live }: { ask: boolean; live: ReturnType<typ
       >
         <input
           aria-label={ask ? "Question" : "Message"}
+          disabled={busy}
           placeholder={ask ? "Ask about the score…" : "Join the conversation…"}
           maxLength={ask ? 200 : 300}
           value={text}
@@ -171,12 +184,15 @@ export function Conversation({ ask, live }: { ask: boolean; live: ReturnType<typ
         />
         <button disabled={busy}>{busy ? "…" : ask ? "Ask" : "Send"}</button>
       </form>
+      {ask && active && <Voice disabled={busy} onText={setText} />}
       <p role="alert">{error}</p>
       {ask ? (
         <>
           {[
             "Who is the top scorer?",
-            "How many sixes were hit?",
+            "How many fours and sixes were hit?",
+            "How many wickets fell?",
+            ...(live.balls.length ? ["How many balls did " + live.balls.at(-1)!.batter + " face?"] : []),
             "What happened in the last 12 deliveries?",
             "Runs in the last over?",
             "Who won the previous match?",
@@ -189,9 +205,29 @@ export function Conversation({ ask, live }: { ask: boolean; live: ReturnType<typ
           <div aria-live="polite">
             {answers.map((a, i) => (
               <article key={i}>
-                <small>Match {a.cycle}</small>
+                <small>
+                  Match {a.cycle}
+                  {a.throughSeq && " · Through ball #" + a.throughSeq + " (innings " + a.innings + ")"}
+                </small>
                 <p className="bubble">{a.question}</p>
                 {a.answer}
+                {a.throughSeq && a.cycle === live.balls.at(-1)?.cycle && (
+                  <details>
+                    <summary>Check the match at this point</summary>
+                    {[1, 2].map((n) => {
+                      const sample = live.balls.filter((b) => b.seq <= a.throughSeq! && b.innings === n);
+                      if (!sample.length) return null;
+                      const s = scoreboard(sample);
+                      return (
+                        <p key={n}>
+                          Innings {n} · {s.runs}/{s.wickets} ({s.overs} ov) ·{" "}
+                          {sample.filter((b) => b.runs === 4).length} fours ·{" "}
+                          {sample.filter((b) => b.runs === 6).length} sixes
+                        </p>
+                      );
+                    })}
+                  </details>
+                )}
               </article>
             ))}
           </div>
