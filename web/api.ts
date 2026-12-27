@@ -6,7 +6,9 @@ export async function api(path: string, body?: object) {
     body: body && JSON.stringify(body),
   }).catch(() => { throw new Error("No connection. Check your internet and try again."); });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && token && !path.startsWith("/auth")) { localStorage.clear(); location.reload(); }
+  if (res.status === 401 && token && !path.startsWith("/auth")) {
+    localStorage.removeItem("token"); localStorage.removeItem("name"); location.reload();
+  }
   if (!res.ok) throw new Error(data.error ?? "Something went wrong. Try again.");
   return data;
 }

@@ -1,32 +1,99 @@
 # Krikbuzz Live
-Live cricket match centre: https://krikbuzz-live-uh5b.onrender.com
+
+[Live match centre](https://krikbuzz-live-uh5b.onrender.com) · [Two-minute walkthrough](DEMO.md)
+
+Fans need to follow a fast chase through network drops, check claims against the scorecard and compete before the next over starts. Krikbuzz generates fresh five-over matches, saves every ball before publication and resumes from the browser’s last sequence number. The same deliveries drive the live score, innings charts, player tables and answers.
 
 ## Architecture
-React (Vite) -> Express REST API and `ws` hub -> Postgres. A built-in simulator plays the `demo` match forever. Groq is optional.
 
-## Run
-1. Node 22 and Postgres. Copy `.env.example` to `.env` and fill it in.
-2. `npm install && npm run build && npm run dev`
-3. Tests: `npm test` (the database test runs only when `DATABASE_URL` is set in the shell).
-4. Load test: `node scripts/load-test.mjs <url>`
+```mermaid
+flowchart LR
+  Sim[Node simulator] --> Queue[Serialized writes]
+  Fan[React + Vite] --> API[Express REST]
+  API --> Queue
+  Queue --> DB[(PostgreSQL)]
+  DB --> WS[WebSocket replay]
+  Queue --> WS
+  WS --> Fan
+  Sim -. delivery batches .-> Gemini
+  Sim -. upcoming ball .-> Groq
+  Groq --> Cache[Validated outcome cache]
+  Cache --> Sim
+```
 
-## Design
-- **Sequence and replay:** every ball has an increasing `seq`. A reconnecting client sends `since`; live balls are held while missed ones are sent.
-- **Scoring:** calculated from stored balls. Wides and no-balls are not legal balls.
-- **Predictions:** next over only, one per fan (database unique rule), sharing a queue with ball creation.
-- **AI safeguards:** code calculates every statistic. Groq classifies questions and helps moderate chat. Demo commentary uses model-authored lines validated against the facts of each delivery, with player names and run counts filled from ball data.
-- **Moderation:** word list, then model. **Chat limit:** 5 messages per 10 s.
-- **Innings recap:** the final ball carries three AI-authored highlights filled from match data. The recap is saved with the ball and stays visible after a new match starts. Prediction points are committed with the over's final delivery, so the leaderboard can refresh immediately.
+TypeScript runs on both sides. One Node process owns the simulator and the WebSocket hub. PostgreSQL holds the durable state.
+
+| Table | Purpose |
+|---|---|
+| users | Unique email, bcrypt hash, name and server-assigned role |
+| matches | Match identifier and current cycle |
+| balls | Match and sequence primary key, cycle, innings, over, event JSON and commentary |
+| predictions | Unique user/match/cycle/innings/over, bucket, points, actual runs, cancellation |
+| chat | User, match, message and server timestamp |
+| commentary_cache | Validated wording, model and last attempt per outcome |
+
+History is retained indefinitely. Indexes support cycle replay, over settlement and recent chat. Monitor storage on the free plan. Before pruning, archive and define an oldest available cursor. The server runs additive schema changes at startup.
+
+## Run locally
+
+Use Node 22.13+ and a local PostgreSQL database. Copy `.env.example` to `.env`. Set `DATABASE_URL` and a long random `JWT_SECRET`. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` to create a separate admin on startup. `PORT` defaults to 3000. Optional server-only `GROQ_API_KEY` and `GROQ_MODEL` enable Groq. Keep credentials out of Git.
+
+```sh
+npm ci
+npm run build
+npm run dev
+```
+
+Open http://localhost:3000. Rebuild after frontend edits. Use `npm test` for unit tests. The contract suite requires a **disposable local** database with DATABASE_URL and JWT_SECRET in the shell. Use `node --env-file=.env scripts/benchmark.mjs` after building for a temporary local test schema. Run only with a local test database.
+
+## API
+
+Paths below start at `/api`. Authenticated requests use `Authorization: Bearer <token>`.
+
+| Method and path | Inputs and output |
+|---|---|
+| GET /health | status ok |
+| POST /auth/signup, /auth/login | email and password, plus name for signup → token and user |
+| GET /matches | Current score, next prediction window, recap, cycle and initial cursor |
+| GET /matches/:id/balls?since=42 | Ordered balls strictly after 42 |
+| POST /matches/:id/simulate | Admin only, advance one delivery |
+| POST /matches/:id/predictions | Signed in, innings, over, bucket and optional cycle. Late or duplicate picks return 409 |
+| GET /matches/:id/predictions | Signed in, latest 50 personal picks |
+| GET /matches/:id/leaderboard | Top 50 cumulative. Add ?scope=current for this cycle |
+| GET or POST /matches/:id/chat | Recent messages or authenticated text. Abuse returns 422, rate limit 429 |
+| POST /matches/:id/ask | Authenticated question → answer and cycle |
+
+Use `/ws?matchId=demo&since=42`. The client ignores duplicates and reconnects on gaps with jittered backoff. A cycle resets the scoreboard while sequence numbers continue. The server reads replay pages of 128 and tracks new commits until caught up. A slow live socket is disconnected above 1 MiB buffered.
+
+## Rules and safeguards
+
+- The first delivery locks an over, including a wide. Runs include extras. A pick earns 10 for the correct range (0–5, 6–10, 11+), 3 for a neighbouring range or 0 otherwise. Partial overs settle at innings end. Future unplayed overs are voided. The final ball and awards share one SQL statement.
+- Ask parses supported statistics, players, innings, overs and recent windows. TypeScript computes results. For “Explain the momentum”, Groq can select a highlight by index. The response comes from calculated facts. Recaps use deterministic wording. The most productive over measures runs added, without claiming causality.
+- Moderation checks a local word list then tries Groq. A timeout or quota error leaves local screening active. Chat allows five attempts per ten seconds. JWTs expire after seven days. The browser uses local storage, so protect against script injection.
 
 ## Demo commentary (M6)
 
-The simulator repeats a seeded 64-delivery match. [The bundled commentary](src/demo-commentary.json) was generated offline by ChatGPT and covers every delivery in the fixture. The server saves the line with the ball and sends both in the same WebSocket event. Reconnects and REST replay read the saved line. Runtime commentary uses zero model requests, even with connected viewers.
+Each five-over innings is simulated from fresh random outcomes and the stored match history. After broadcasting a delivery, the server simulates the next one privately and starts preparing its commentary. The timer and admin route use the same queue. A restart resumes from the last committed ball.
 
-Deploy with the existing `npm run build` and `npm start` commands. Keep `GROQ_API_KEY` on Render for moderation and "Ask the match." `GEMINI_API_KEY` is only for optional local regeneration. A match already in progress when deploying can finish with template commentary before the seeded replay starts. Historical deliveries keep their saved commentary, with a template for old deliveries that have no saved line.
+Optional `GEMINI_API_KEY` enables runtime batches on the server. With a demo viewer connected, the simulator privately prepares up to 30 randomized deliveries. Each request uses local delivery IDs. A line must have a unique matching ID and pass server-side validation before its ball is published. The server stores the accepted line and its source, never future balls. The commentary_budget table caps Gemini at 60 attempts per Pacific day. Authentication failures disable Gemini until restart and rate limits pause it for at least five minutes. The fallback chain runs independently.
+
+Groq receives the delivery facts and a constrained writing prompt. The server validates the exact phrasing and fills names, bat runs and extras from the ball. It uses a fresh response if ready at delivery time, otherwise it checks for validated Groq wording for the same scoring outcome, then the [bundled AI wording](src/demo-commentary.json). A late response can serve a future ball. Published lines stay stable on replay. Open **How was the latest ball called?** for the source, model and inputs.
+
+Postgres reserves one Groq commentary request per outcome per rolling 24 hours, including failed attempts. Six legal run outcomes, six no-ball outcomes, a wicket and a wide give a ceiling of 14 commentary attempts, with at least 15 seconds between attempts on one instance. Chat and insight selection use their own calls on the same Groq quota. Keep the existing `GROQ_API_KEY` on Render. Missing credentials or quota leave the feed running with bundled wording.
 
 To refresh the bundled wording, set `GEMINI_API_KEY` in your local `.env` and run `npm run commentary:generate`. The script sends up to three requests, validates one response per fixture delivery, and replaces the file only after all batches pass. `GEMINI_MODEL` can override the default `gemini-3.5-flash-lite`. Review the changed lines and run `npm test` before deploying them.
 
-## Known limits
-- One server only: queue, rate limits and sockets are in memory (no Redis).
-- "Ask the match" covers a fixed set of questions about the current match.
-- Replaying from a very old `seq` is not paged.
+
+## Measured local performance
+
+One sequential run on the development machine with PostgreSQL and model calls disabled. Each group received 12 accelerated deliveries and replayed two missed deliveries. Delivery time includes creation through receipt by the last viewer. API time measures GET /api/matches. Memory includes the server and clients in one process. Warm-up affects comparisons.
+
+| Viewers connected / replayed | Missing / duplicate | Worst delivery | Worst API | Combined RSS |
+|---|---|---|---|---|
+| 10 / 10 | 0 / 0 | 326 ms | 67 ms | 73 MiB |
+| 50 / 50 | 0 / 0 | 42 ms | 10 ms | 81 MiB |
+| 100 / 100 | 0 / 0 | 37 ms | 6 ms | 88 MiB |
+
+## Render and limits
+
+Use a single web service, build with `npm ci && npm run build`, start with `npm start`, and configure the server variables above. Check /api/health and test reconnect on the deployed URL. Free instances can sleep. Production latency depends on the network and database. The match feed is simulated. REST history is unbounded and the question grammar is finite. A future multi-instance build needs one simulator owner, shared rate limits, transactional prediction locking and pub/sub across WebSocket hubs.

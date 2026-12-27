@@ -1,6 +1,6 @@
 import { rename, unlink, writeFile } from "node:fs/promises";
 import { commentaryFrames, commentaryOutcomes, renderCommentary } from "../src/commentary.js";
-import { buildDemoBalls } from "../src/demo.js";
+import { buildExampleBalls } from "./commentary-examples.js";
 
 const key = process.env.GEMINI_API_KEY;
 if (!key) throw new Error("Set GEMINI_API_KEY in your local .env or shell.");
@@ -23,7 +23,7 @@ const instructions = [
   `Allowed frames: ${JSON.stringify(commentaryFrames)}`,
 ].join("\n");
 
-const deliveries = buildDemoBalls().map((ball, i) => ({ id: i + 1, ball, outcomes: commentaryOutcomes(ball) }));
+const deliveries = buildExampleBalls().map((ball, i) => ({ id: i + 1, ball, outcomes: commentaryOutcomes(ball) }));
 const linesById = new Map<number, string>();
 const batchSize = 30;
 for (let offset = 0; offset < deliveries.length; offset += batchSize) {

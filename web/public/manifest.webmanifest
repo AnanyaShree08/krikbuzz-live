@@ -1,0 +1,12 @@
+{
+  "name": "Krikbuzz Live Match Centre",
+  "short_name": "Krikbuzz Live",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#eef2ee",
+  "theme_color": "#0f4a32",
+  "icons": [
+    { "src": "/cricket-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/cricket-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

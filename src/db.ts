@@ -44,7 +44,18 @@ export async function initDb() {
       text TEXT NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    ALTER TABLE predictions ADD COLUMN IF NOT EXISTS actual INT;
+    ALTER TABLE predictions ADD COLUMN IF NOT EXISTS voided BOOLEAN NOT NULL DEFAULT false;
+    CREATE INDEX IF NOT EXISTS predictions_over ON predictions(match_id,cycle,innings,over_no);
+    CREATE INDEX IF NOT EXISTS chat_recent ON chat(match_id,id DESC);
     CREATE INDEX IF NOT EXISTS balls_cycle ON balls (match_id, cycle, seq);
+    CREATE TABLE IF NOT EXISTS commentary_budget(day DATE PRIMARY KEY, attempts INT NOT NULL);
+    CREATE TABLE IF NOT EXISTS commentary_cache (
+      outcome TEXT PRIMARY KEY,
+      attempted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      line TEXT,
+      model TEXT
+    );
     INSERT INTO matches (id, title) VALUES ('demo', 'Demo Match') ON CONFLICT DO NOTHING;
   `);
 }
