@@ -22,6 +22,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/matches", matchRouter);
 
 const onError: ErrorRequestHandler = (err, _req, res, _next) => {
+  if(res.headersSent)return _next(err);
   if (!err.status) console.error(err);
   res.status(err.status ?? 500).json({ error: err.status ? "Bad request" : "Server error" });
 };

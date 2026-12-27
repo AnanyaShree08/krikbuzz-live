@@ -167,3 +167,19 @@ test("Gemini batch matches IDs and rejects duplicate or invented lines", async (
   assert.equal(callDelivery(b, 1, drafts?.[1]).source, "gemini-batch");
   assert.equal(drafts?.[2], undefined);
 });
+test("repeated outcomes rotate grounded offline calls", () => {
+  for (const ball of [
+    b,
+    { ...b, runs: 0 },
+    { ...b, runs: 0, wicket: true },
+    { ...b, runs: 0, extra: "wide" as const, extraRuns: 1 },
+    { ...b, extra: "noball" as const, extraRuns: 1 },
+  ]) {
+    const recent: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const call = callDelivery(ball, i, undefined, recent);
+      assert.ok(!recent.includes(call.text), call.text);
+      recent.push(call.text);
+    }
+  }
+});

@@ -54,14 +54,50 @@ export function renderCommentary(ball: Ball, line: unknown) {
 // These grammars express only facts present in the delivery. The model writes
 // the sentence; the server accepts it only when its roles and quantities match.
 export function scoringPhrases(ball: Ball): string[] {
-  if (ball.wicket) return ["{bowler} dismisses {batter}", "{bowler} takes the wicket of {batter}"];
-  if (ball.extra === "wide") return ["{bowler} bowls a wide to {batter} for {extras}"];
+  if (ball.wicket)
+    return [
+      "{bowler} dismisses {batter}",
+      "{bowler} takes the wicket of {batter}",
+      "Out! {batter} falls to {bowler}",
+      "{bowler} ends {batter}'s innings",
+      "A wicket for {bowler} as {batter} departs",
+    ];
+  if (ball.extra === "wide")
+    return [
+      "{bowler} bowls a wide to {batter} for {extras}",
+      "Wide from {bowler} to {batter}, adding {extras}",
+      "{extras} in wides as {bowler} bowls to {batter}",
+      "{bowler} concedes {extras} for a wide to {batter}",
+    ];
   if (ball.extra === "noball")
-    return ["{batter} scores {batRuns} off {bowler} with {extras} for the no-ball"];
-  if (!ball.runs) return ["{bowler} bowls a dot ball to {batter}", "{batter} faces a dot ball from {bowler}"];
-  return ["scores", "takes", "collects", "picks up"].flatMap((verb) =>
-    ["off", "against", "from"].map((preposition) => `{batter} ${verb} {batRuns} ${preposition} {bowler}`),
-  );
+    return [
+      "{batter} scores {batRuns} off {bowler} with {extras} for the no-ball",
+      "No-ball from {bowler}! {batter} scores {batRuns} and the no-ball adds {extras}",
+      "{bowler} bowls a no-ball to {batter}: {extras} for the no-ball and {batRuns} off the bat",
+      "{batRuns} for {batter}, plus {extras} for {bowler}'s no-ball",
+      "{bowler} concedes {extras} for a no-ball and {batter} scores {batRuns}",
+      "{batter} takes {batRuns} off {bowler}, with another {extras} for the no-ball",
+    ];
+  if (!ball.runs)
+    return [
+      "{bowler} bowls a dot ball to {batter}",
+      "{batter} faces a dot ball from {bowler}",
+      "{bowler} keeps {batter} scoreless this ball",
+      "Nothing for {batter} off that delivery from {bowler}",
+    ];
+  const boundary =
+    ball.runs === 4 || ball.runs === 6
+      ? [
+          "Boundary! {batter} takes {batRuns} off {bowler}",
+          "{bowler} concedes {batRuns} to {batter}",
+          "{batRuns} for {batter} against {bowler}",
+        ]
+      : [];
+  return ["scores", "takes", "collects", "picks up"]
+    .flatMap((verb) =>
+      ["off", "against", "from"].map((preposition) => `{batter} ${verb} {batRuns} ${preposition} {bowler}`),
+    )
+    .concat(boundary);
 }
 
 export function resolveDraft(ball: Ball, wording: string) {
@@ -78,4 +114,8 @@ export function resolveDraft(ball: Ball, wording: string) {
     if (incoming === normalize(text) || incoming === normalize(pattern)) return { line: pattern, text };
   }
   return null;
+}
+
+export function bundledPhrases(ball: Ball) {
+  return scoringPhrases(ball).map((pattern) => render(ball, pattern + "."));
 }

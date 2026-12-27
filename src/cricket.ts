@@ -22,3 +22,8 @@ export function scoreboard(balls: Ball[]) {
   const runRate = legal ? Number((runs * 6 / legal).toFixed(2)) : 0;
   return { innings, runs, wickets, legal, overs, runRate, target };
 }
+
+// The sixth ball of over 3 is labelled 2.6. After it, the score reads 3.0.
+export function deliveryLabel(ball: Pick<Ball,"over"|"ball">) {
+ return (ball.over-1)+"."+ball.ball;
+}

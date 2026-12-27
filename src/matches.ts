@@ -45,9 +45,49 @@ matchRouter.get("/", async (_req, res) => {
 });
 
 matchRouter.get("/:id/balls", async (req, res) => {
-  const since = Number(req.query.since ?? 0);
-  if (!Number.isInteger(since) || since < 0) return void res.status(400).json({ error: "Bad since" });
-  res.json({ balls: await ballsSince(String(req.params.id), since) });
+  const matchId = String(req.params.id);
+  const { since = "0", limit } = req.query;
+  if (typeof since !== "string" || !/^\d+$/.test(since) || Number(since) > 2147483647)
+    return void res.status(400).json({ error: "Bad since" });
+  let cursor = Number(since);
+  const pageSize = 128;
+  if (limit !== undefined) {
+    if (typeof limit !== "string" || !/^\d+$/.test(limit) || Number(limit) < 1 || Number(limit) > 500)
+      return void res.status(400).json({ error: "Limit must be 1 to 500" });
+    const page = await ballsSince(matchId, cursor, Number(limit) + 1);
+    const balls = page.slice(0, Number(limit));
+    return void res.json({
+      balls,
+      nextSince: balls.at(-1)?.seq ?? cursor,
+      hasMore: page.length > balls.length,
+    });
+  }
+  // Keep the full-history contract bounded in memory, even as new balls arrive.
+  const { rows } = await pool.query("SELECT MAX(seq) AS last FROM balls WHERE match_id=$1", [matchId]);
+  const through = rows[0].last ?? 0;
+  if (cursor >= through) return void res.json({ balls: [] });
+  res.type("json");
+  let first = true;
+  while (cursor < through && !res.destroyed) {
+    const page = await ballsSince(matchId, cursor, pageSize, through);
+    if (res.destroyed) return;
+    if (!page.length) break;
+    cursor = page[page.length - 1].seq;
+    const chunk = (first ? '{"balls":[' : ",") + page.map((ball) => JSON.stringify(ball)).join(",");
+    first = false;
+    if (!res.write(chunk)) {
+      await new Promise<void>((resolve) => {
+        function ready() {
+          res.off("drain", ready);
+          res.off("close", ready);
+          resolve();
+        }
+        res.once("drain", ready);
+        res.once("close", ready);
+      });
+    }
+  }
+  if (!res.destroyed) res.end(first ? '{"balls":[]}' : "]}");
 });
 
 matchRouter.post("/:id/simulate", requireRole("admin"), async (req, res) => {

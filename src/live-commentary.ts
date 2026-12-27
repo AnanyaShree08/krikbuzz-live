@@ -1,5 +1,11 @@
 import type { Ball } from "./cricket.js";
-import { renderCommentary, resolveDraft, scoringPhrases, templateLine } from "./commentary.js";
+import {
+  bundledPhrases,
+  renderCommentary,
+  resolveDraft,
+  scoringPhrases,
+  templateLine,
+} from "./commentary.js";
 import corpus from "./demo-commentary.json" with { type: "json" };
 import { pool } from "./db.js";
 import { llm } from "./llm.js";
@@ -64,19 +70,25 @@ export function callDelivery(
   ball: Ball,
   variation: number,
   fresh?: Draft,
+  recent: readonly string[] = [],
 ): { text: string; source: CallSource; model?: string } {
   const draft = fresh ?? cached.get(outcomeKey(ball));
   if (draft) {
     const text = resolveDraft(ball, draft.line)?.text;
-    if (text)
+    if (text && !recent.includes(text))
       return {
         text,
         source: draft.provider === "gemini" ? "gemini-batch" : fresh ? "groq-live" : "groq-cache",
         model: draft.model,
       };
   }
-  const allowed = phrases.filter((line) => renderCommentary(ball, line));
-  const text = renderCommentary(ball, allowed[variation % allowed.length]);
+  const allowed = [
+    ...bundledPhrases(ball),
+    ...phrases.map((line) => renderCommentary(ball, line)).filter((text): text is string => !!text),
+  ];
+  const unused = allowed.filter((line) => !recent.includes(line));
+  const choices = unused.length ? unused : allowed;
+  const text = choices[variation % choices.length];
   return text
     ? { text, source: "bundled-ai", model: corpus.model }
     : { text: templateLine(ball), source: "template" };

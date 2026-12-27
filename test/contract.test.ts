@@ -89,6 +89,25 @@ test(
     assert.deepEqual(recap, { cycle: 1, seq: 60, summary: finalBall?.inningsSummary });
 
     for (let i = 0; i < 130; i++) await addBall(matchId);
+    const all = (await (await fetch(base + path + "/balls?since=0")).json()) as { balls: BallMessage[] };
+    assert.equal(all.balls.length, 191);
+    let cursor = 0;
+    const sequences: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const page = (await (await fetch(base + path + "/balls?since=" + cursor + "&limit=50")).json()) as {
+        balls: BallMessage[];
+        nextSince: number;
+        hasMore: boolean;
+      };
+      sequences.push(...page.balls.map((b) => b.seq));
+      cursor = page.nextSince;
+      assert.equal(page.hasMore, i < 3);
+    }
+    assert.deepEqual(
+      sequences,
+      all.balls.map((b) => b.seq),
+    );
+    assert.equal((await fetch(base + path + "/balls?limit=501")).status, 400);
     const replay = (await (await fetch(`${base}${path}/balls?since=59`)).json()) as { balls: BallMessage[] };
     assert.deepEqual(replay.balls.slice(0, 2), [finalBall, rolled]);
     assert.equal(replay.balls.length, 132);

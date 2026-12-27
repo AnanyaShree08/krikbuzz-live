@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import type { BallMessage } from "../src/balls";
 import { card, situation, total, sides, insights } from "../src/stats";
 import { crease, OVERS } from "../src/simulator";
-import { scoreboard, type Ball } from "../src/cricket";
+import { deliveryLabel, scoreboard, type Ball } from "../src/cricket";
 type Props = { balls: BallMessage[] };
 function Chip({ b }: { b: Ball }) {
   return (
@@ -131,7 +131,7 @@ export function Feed({ balls }: Props) {
               )}
               <div className="delivery">
                 <small>
-                  {b.innings} · {b.over}.{b.ball}
+                  {b.innings} · {deliveryLabel(b)}
                 </small>
                 <Chip b={b} />
                 <span>{b.commentary}</span>

@@ -45,3 +45,9 @@ test("chase, tie, all out and illegal delivery rotation", () => {
   });
   assert.equal(crease(first.slice(0, 6), 1).striker, "Kabir");
 });
+import { deliveryLabel } from "../src/cricket.js";
+test("delivery labels use completed overs, including extras", () => {
+  assert.equal(deliveryLabel({ over: 1, ball: 1 }), "0.1");
+  assert.equal(deliveryLabel({ over: 3, ball: 6 }), "2.6");
+  assert.equal(deliveryLabel({ over: 4, ball: 1 }), "3.1");
+});

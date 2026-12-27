@@ -21,10 +21,15 @@ export type BallMessage = StoredBall & {
 };
 export const listeners: ((m: BallMessage) => void)[] = [];
 
-export async function ballsSince(matchId: string, since: number, limit?: number): Promise<BallMessage[]> {
+export async function ballsSince(
+  matchId: string,
+  since: number,
+  limit?: number,
+  through = 2147483647,
+): Promise<BallMessage[]> {
   const { rows } = await pool.query(
-    "SELECT seq, cycle, data, commentary FROM balls WHERE match_id=$1 AND seq>$2 ORDER BY seq LIMIT $3",
-    [matchId, since, limit ?? null],
+    "SELECT seq, cycle, data, commentary FROM balls WHERE match_id=$1 AND seq>$2 AND seq<=$4 ORDER BY seq LIMIT $3",
+    [matchId, since, limit ?? null, through],
   );
   return rows.map(({ seq, cycle, commentary, data }) => ({
     ...data,
@@ -73,6 +78,7 @@ export async function nextOver(matchId: string) {
 
 type Prepared = { cycle: number; index: number; ball: Ball; draft?: Awaited<ReturnType<typeof draftAhead>> };
 let upcoming: Prepared[] = [];
+const recentCalls = new Map<string, string[]>();
 export const audience = { demo: 0 };
 function prepare(cycle: number, history: Ball[]) {
   const simulated = [...history];
@@ -112,7 +118,8 @@ async function create(matchId: string) {
       ? upcoming[0]
       : undefined;
   const ball = prepared?.ball ?? nextBall(history);
-  const call = callDelivery(ball, cycle + history.length, prepared?.draft);
+  const recent = recentCalls.get(matchId) ?? [];
+  const call = callDelivery(ball, cycle + history.length, prepared?.draft, recent);
   const commentary = call.text;
   const played = [...history, ball];
   const finished = inningsOver(played);
@@ -139,6 +146,7 @@ async function create(matchId: string) {
     [matchId, cycle, ball.innings, ball.over, stored, commentary, buckets, awards, runs, finished],
   );
   const message: BallMessage = { type: "ball", matchId, seq: rows[0].seq, cycle, ...stored, commentary };
+  recentCalls.set(matchId, [...recent.slice(-5), commentary]);
   listeners.forEach((send) => send(message));
   if (matchId === "demo") {
     const rollover = finished && ball.innings === 2;
